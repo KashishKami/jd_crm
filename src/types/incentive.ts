@@ -32,6 +32,9 @@ export interface IncentiveOverviewRow {
   monthlyPaidOn: string | null;
   canMarkDailyWeekly: boolean;
   canMarkMonthly: boolean;
+  /** Due before CRM tracking started: settled from the Excel sheet. */
+  dailyWeeklySettledOutside: boolean;
+  monthlySettledOutside: boolean;
   /** Marked paid, but the current data now calculates a different amount. */
   dailyWeeklyChanged: boolean;
   monthlyChanged: boolean;
@@ -52,6 +55,8 @@ export interface IncentiveOverviewTotals {
   recoveredInr: number;
   clawbackInr: number;
   totalNetInr: number;
+  /** Clawbacks still to be recovered after this month's payout. */
+  owedInr: number;
 }
 
 export interface IncentiveOverviewResponse {
@@ -84,6 +89,10 @@ export interface IncentiveAgentDetailResponse {
   /** Set for managers: whether each payout can be marked paid now. */
   canMarkDailyWeekly: boolean;
   canMarkMonthly: boolean;
+  dailyWeeklySettledOutside: boolean;
+  monthlySettledOutside: boolean;
+  /** Clawback still to be recovered from future payouts, as of today. */
+  stillOwedInr: number;
 }
 
 export interface IncentiveAnnualRow {

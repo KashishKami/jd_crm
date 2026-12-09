@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { IncentiveAgentDetailResponse } from '../../types/incentive';
 import type { PayoutKind } from '../../lib/incentive/engine';
+import { PAYOUT_TRACKING_FROM } from '../../lib/incentive/rules';
 import { PHASE_LABELS, dateLabel, inr, monthLabel, usd } from './format';
 
 interface AgentIncentiveViewProps {
@@ -87,6 +88,13 @@ export default function AgentIncentiveView({ data, linkOrders = true, monthHref,
           <strong>{inr(ledger.recoveredInr)}</strong> of an earlier clawback is taken from this month&apos;s daily + weekly
           payout.
           {ledger.carryForwardInr > 0 && <> {inr(ledger.carryForwardInr)} is still owed and carries to the next payout.</>}
+        </div>
+      )}
+
+      {data.stillOwedInr > 0 && !(ledger.recoveredInr > 0 && ledger.carryForwardInr === data.stillOwedInr) && (
+        <div className="inc-alert warn">
+          <strong>Still owed: {inr(data.stillOwedInr)}</strong> from an earlier clawback. It is taken from the next daily +
+          weekly payouts until it is cleared.
         </div>
       )}
 
@@ -419,7 +427,12 @@ function PayoutStatus({
       paid: m.dailyWeeklyPaid,
       calculated: m.dailyWeeklyCalculatedInr,
       canMark: data.canMarkDailyWeekly,
-      notYet: m.phase === 'in-progress' ? 'Month still running' : 'Nothing due',
+      notYet:
+        m.phase === 'in-progress'
+          ? 'Month still running'
+          : data.dailyWeeklySettledOutside && ledger.dailyWeeklyNetInr > 0
+            ? 'Paid before CRM tracking'
+            : 'Nothing due',
     },
     {
       kind: 'monthly',
@@ -429,7 +442,12 @@ function PayoutStatus({
       paid: m.monthlyPaid,
       calculated: m.monthlyCalculatedInr,
       canMark: data.canMarkMonthly,
-      notYet: m.asOf < m.payoutDates.monthly ? `Can be marked from ${dateLabel(m.payoutDates.monthly)}` : 'Nothing due',
+      notYet:
+        m.asOf < m.payoutDates.monthly
+          ? `Can be marked from ${dateLabel(m.payoutDates.monthly)}`
+          : data.monthlySettledOutside && m.monthlyPayableInr > 0
+            ? 'Paid before CRM tracking'
+            : 'Nothing due',
     },
   ];
 
@@ -437,7 +455,10 @@ function PayoutStatus({
     <section className="inc-section">
       <div className="inc-section-head">
         <h3>Payouts</h3>
-        <span>Once marked paid, the amount is locked. Later refunds are recovered as clawbacks.</span>
+        <span>
+          Once marked paid, the amount is locked. Later refunds are recovered as clawbacks. Payouts due before{' '}
+          {dateLabel(PAYOUT_TRACKING_FROM)} were paid before CRM tracking.
+        </span>
       </div>
       <div className="inc-table-wrap">
         <table className="custom-table">

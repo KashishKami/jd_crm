@@ -76,3 +76,16 @@ export function getRuleSet(monthKey: string): IncentiveRuleSet {
   }
   return chosen;
 }
+
+/**
+ * Payouts due before this date were settled before incentives were tracked in the
+ * CRM (from the Excel sheet). They are treated as paid on their due date and cannot
+ * be marked paid here, so the CRM never locks a figure that may differ from what was
+ * actually paid. Payouts due on or after it are marked paid in the CRM.
+ */
+export const PAYOUT_TRACKING_FROM = '2026-12-01';
+
+/** Whether a payout due on this date was settled before CRM tracking started. */
+export function settledBeforeTracking(dueDate: string): boolean {
+  return dueDate < PAYOUT_TRACKING_FROM;
+}

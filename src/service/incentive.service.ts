@@ -10,9 +10,11 @@ import {
   daysInMonth,
   getPayoutDates,
   monthKeyOf,
+  paidOnWhenMarked,
   parseMonthKey,
 } from '../lib/incentive/engine';
 import * as incentiveRepository from '../repository/incentive.repository';
+import { settledBeforeTracking } from '../lib/incentive/rules';
 import { hasPermission } from './permission.service';
 import {
   IncentiveAgentDetailResponse,
@@ -131,6 +133,8 @@ function overviewRow(agent: IncentiveAgentSummary, m: AgentMonthIncentive, l: Le
     monthlyPaidOn: m.monthlyPaid?.paidOn ?? null,
     canMarkDailyWeekly: canMark(m, l, 'daily-weekly'),
     canMarkMonthly: canMark(m, l, 'monthly'),
+    dailyWeeklySettledOutside: settledBeforeTracking(m.payoutDates.dailyWeekly),
+    monthlySettledOutside: settledBeforeTracking(m.payoutDates.monthly),
     dailyWeeklyChanged: !!m.dailyWeeklyPaid && m.dailyWeeklyCalculatedInr !== m.dailyWeeklyPayableInr,
     monthlyChanged: !!m.monthlyPaid && m.monthlyCalculatedInr !== m.monthlyPayableInr,
     orderCount: m.orders.filter((o) => o.treatment === 'counted').length,
@@ -152,6 +156,7 @@ function monthEndKey(monthKey: string): string {
  * Only payouts with something to settle can be marked.
  */
 export function canMark(m: AgentMonthIncentive, l: LedgerMonth, kind: PayoutKind): boolean {
+  if (settledBeforeTracking(kind === 'daily-weekly' ? m.payoutDates.dailyWeekly : m.payoutDates.monthly)) return false;
   if (kind === 'daily-weekly') {
     if (m.dailyWeeklyPaid || m.asOf <= monthEndKey(m.monthKey)) return false;
     return m.dailyWeeklyPayableInr > 0 || l.recoveredInr > 0;
@@ -209,8 +214,9 @@ export async function getIncentiveOverview(monthKey: string, asOf: string): Prom
       eligibleAgents: rows.filter((r) => r.eligible).length,
       grossUsd: sum((r) => r.grossUsd),
       adjustedUsd: sum((r) => r.adjustedUsd),
-      dailyInr: sum((r) => (r.eligible ? r.dailyInr : 0)),
-      weeklyInr: sum((r) => (r.eligible ? r.weeklyInr : 0)),
+      dailyInr: sum((r) => (r.dailyWeeklyPayableInr > 0 ? r.dailyInr : 0)),
+      weeklyInr: sum((r) => (r.dailyWeeklyPayableInr > 0 ? r.weeklyInr : 0)),
+      owedInr: sum((r) => r.carryForwardInr),
       monthlyPayableInr: sum((r) => r.monthlyPayableInr),
       dailyWeeklyNetInr: sum((r) => r.dailyWeeklyNetInr),
       recoveredInr: sum((r) => r.recoveredInr),
@@ -270,6 +276,9 @@ export async function getAgentIncentiveDetail(
     year: yearRows,
     canMarkDailyWeekly: canMark(month, ledger, 'daily-weekly'),
     canMarkMonthly: canMark(month, ledger, 'monthly'),
+    dailyWeeklySettledOutside: settledBeforeTracking(month.payoutDates.dailyWeekly),
+    monthlySettledOutside: settledBeforeTracking(month.payoutDates.monthly),
+    stillOwedInr: history ? history.ledger[history.ledger.length - 1].carryForwardInr : 0,
   };
 }
 
@@ -395,7 +404,7 @@ export async function markPayoutsPaid(params: {
       recoveredInr: dw ? e.ledger.recoveredInr : 0,
       amountInr: dw ? e.ledger.dailyWeeklyNetInr : e.month.monthlyPayableInr,
       adjustedUsd: e.month.adjustedUsd,
-      paidOn: params.asOf,
+      paidOn: paidOnWhenMarked(dw ? e.month.payoutDates.dailyWeekly : e.month.payoutDates.monthly, params.asOf),
       markedById: params.markedById,
       markedByName: params.markedByName,
     };
@@ -408,4 +417,44 @@ export async function markPayoutsPaid(params: {
 export async function unmarkPayoutPaid(agentId: number, monthKey: string, kind: PayoutKind): Promise<void> {
   const removed = await incentiveRepository.deletePaidPayout(agentId, monthKey, kind);
   if (!removed) throw new IncentivePayoutError('That payout is not marked paid.', 404);
+}
+
+// ─── Payout report ───────────────────────────────────────────────────────────
+
+export interface PayoutReportRow {
+  paidOn: string;
+  agent: IncentiveAgentSummary;
+  monthKey: string;
+  kind: PayoutKind;
+  grossInr: number;
+  recoveredInr: number;
+  amountInr: number;
+  adjustedUsd: number;
+  markedByName: string | null;
+}
+
+/** Every payout marked paid with a paid-on date in the given year, oldest first. */
+export async function getPayoutReport(year: number): Promise<PayoutReportRow[]> {
+  const paid = (await incentiveRepository.getPaidPayouts()).filter((p) => p.paidOn.startsWith(`${year}-`));
+  const infos = await incentiveRepository.getAgentsByIds([...new Set(paid.map((p) => p.agentId))]);
+  const infoById = new Map(infos.map((i) => [i.uid, i]));
+  return paid
+    .map((p) => ({
+      paidOn: p.paidOn,
+      agent: toSummary(infoById.get(p.agentId), p.agentId),
+      monthKey: p.monthKey,
+      kind: p.kind,
+      grossInr: p.grossInr,
+      recoveredInr: p.recoveredInr,
+      amountInr: p.amountInr,
+      adjustedUsd: p.adjustedUsd,
+      markedByName: p.markedByName,
+    }))
+    .sort(
+      (a, b) =>
+        a.paidOn.localeCompare(b.paidOn) ||
+        a.monthKey.localeCompare(b.monthKey) ||
+        a.kind.localeCompare(b.kind) ||
+        a.agent.displayName.localeCompare(b.agent.displayName),
+    );
 }

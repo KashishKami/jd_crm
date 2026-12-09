@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { IncentiveMonthEntry } from '../../service/incentive.service';
+import type { IncentiveMonthEntry, PayoutReportRow } from '../../service/incentive.service';
 import { getMonthWeeks, getPayoutDates, parseMonthKey } from './engine';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -158,4 +158,46 @@ function col(n: number): string {
     n = Math.floor((n - 1) / 26);
   }
   return s;
+}
+
+/** Payout report for accounts: every payout marked paid in a year. */
+export async function generatePayoutReportWorkbook(year: number, rows: PayoutReportRow[]): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'JD CRM';
+  wb.created = new Date();
+  const sheet = wb.addWorksheet('Payouts', { views: [{ state: 'frozen', ySplit: 3 }] });
+  sheet.addRow([`Incentive payouts marked paid in ${year}`]).font = { bold: true, size: 14 };
+  sheet.addRow([`${rows.length} payout${rows.length === 1 ? '' : 's'} · generated ${label(new Date().toISOString().slice(0, 10))}`]);
+  styleHeader(
+    sheet.addRow([
+      'Paid on', 'Agent', 'Team', 'Sales month', 'Payout', 'Adjusted score ($)', 'Earned (Rs.)', 'Clawback recovered (Rs.)', 'Amount paid (Rs.)', 'Marked by',
+    ]),
+  );
+  for (const r of rows) {
+    const [y, m] = r.monthKey.split('-').map(Number);
+    sheet.addRow([
+      label(r.paidOn),
+      r.agent.displayName,
+      r.agent.teamName ?? '',
+      `${MONTHS[m - 1]} ${y}`,
+      r.kind === 'daily-weekly' ? 'Daily + weekly' : 'Monthly',
+      r.adjustedUsd,
+      r.grossInr,
+      r.recoveredInr,
+      r.amountInr,
+      r.markedByName ?? '',
+    ]);
+  }
+  const total = sheet.addRow([
+    'Total', '', '', '', '', '',
+    rows.reduce((s, r) => s + r.grossInr, 0),
+    rows.reduce((s, r) => s + r.recoveredInr, 0),
+    rows.reduce((s, r) => s + r.amountInr, 0),
+    '',
+  ]);
+  total.font = { bold: true };
+  sheet.getColumn(6).numFmt = USD;
+  [7, 8, 9].forEach((c) => (sheet.getColumn(c).numFmt = INR));
+  [13, 20, 12, 12, 15, 16, 14, 18, 16, 18].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }

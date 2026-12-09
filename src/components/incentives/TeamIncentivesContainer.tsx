@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { IncentiveAnnualResponse, IncentiveOverviewResponse, IncentiveOverviewRow } from '../../types/incentive';
 import type { PayoutKind } from '../../lib/incentive/engine';
 import MonthPicker from './MonthPicker';
+import { settledBeforeTracking } from '../../lib/incentive/rules';
 import { MONTH_SHORT, PHASE_LABELS, dateLabel, inr, monthLabel, usd } from './format';
 import './incentives.css';
 
@@ -136,6 +137,14 @@ export default function TeamIncentivesContainer({ currentMonthKey }: TeamIncenti
               Export Excel
             </a>
           )}
+          <a
+            className="btn-secondary-custom"
+            href={`/api/incentives/payouts/export?year=${year}`}
+            style={{ padding: '8px 14px', fontSize: '0.8rem' }}
+            title={`Every payout marked paid in ${year}: amounts, paid on and marked by`}
+          >
+            Payout report
+          </a>
         </div>
       </div>
 
@@ -220,6 +229,13 @@ function MonthView({
           </span>
           <span className="inc-card-sub">Adjusted score {usd(totals.adjustedUsd)}</span>
         </div>
+        {totals.owedInr > 0 && (
+          <div className="inc-card">
+            <span className="inc-card-label">Still owed</span>
+            <span className="inc-card-value">{inr(totals.owedInr)}</span>
+            <span className="inc-card-sub">Clawbacks carried to later payouts</span>
+          </div>
+        )}
         {(totals.clawbackInr > 0 || totals.recoveredInr > 0) && (
           <div className="inc-card">
             <span className="inc-card-label">Clawbacks</span>
@@ -242,6 +258,7 @@ function MonthView({
             dueInr={dwDue.reduce((s, r) => s + r.dailyWeeklyNetInr, 0)}
             busy={busy}
             onMarkAll={() => onMarkAll('daily-weekly', dwDue.length, dwDue.reduce((s, r) => s + r.dailyWeeklyNetInr, 0))}
+            notYet={settledBeforeTracking(data.payoutDates.dailyWeekly) ? 'Paid before CRM tracking' : undefined}
           />
           <PayoutSummary
             label="Monthly"
@@ -250,7 +267,13 @@ function MonthView({
             dueInr={monthlyDue.reduce((s, r) => s + r.monthlyPayableInr, 0)}
             busy={busy}
             onMarkAll={() => onMarkAll('monthly', monthlyDue.length, monthlyDue.reduce((s, r) => s + r.monthlyPayableInr, 0))}
-            notYet={data.asOf < data.payoutDates.monthly ? `Can be marked from ${dateLabel(data.payoutDates.monthly)}` : undefined}
+            notYet={
+              data.asOf < data.payoutDates.monthly
+                ? `Can be marked from ${dateLabel(data.payoutDates.monthly)}`
+                : settledBeforeTracking(data.payoutDates.monthly)
+                  ? 'Paid before CRM tracking'
+                  : undefined
+            }
           />
         </div>
         {changed > 0 && (
@@ -308,19 +331,20 @@ function MonthView({
                       {r.clawbackInr > 0 && <span className="inc-badge warn" style={{ marginLeft: 6 }}>Clawback {inr(r.clawbackInr)}</span>}
                     </td>
                     <td className="num">{r.ratePerUsd ? `Rs.${r.ratePerUsd}` : '—'}</td>
-                    <td className="num">{inr(r.dailyInr)}</td>
-                    <td className="num">{inr(r.weeklyInr)}</td>
+                    <td className="num" {...unearned(r, data.phase === 'in-progress')}>{inr(r.dailyInr)}</td>
+                    <td className="num" {...unearned(r, data.phase === 'in-progress')}>{inr(r.weeklyInr)}</td>
                     <td className="num">
                       {inr(r.dailyWeeklyNetInr)}
                       {r.recoveredInr > 0 && <div className="inc-card-sub">−{inr(r.recoveredInr)} recovered</div>}
+                      {r.carryForwardInr > 0 && <div className="inc-card-sub" style={{ color: '#b91c1c' }}>{inr(r.carryForwardInr)} still owed</div>}
                     </td>
                     <td className="num">{inr(r.monthlyPayableInr)}</td>
                     <td className="num">
                       <strong>{inr(r.totalNetInr)}</strong>
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      <PaidCell label="D+W" paidOn={r.dailyWeeklyPaidOn} changed={r.dailyWeeklyChanged} canMark={r.canMarkDailyWeekly} busy={busy} onMark={() => onMark(r, 'daily-weekly')} />
-                      <PaidCell label="Monthly" paidOn={r.monthlyPaidOn} changed={r.monthlyChanged} canMark={r.canMarkMonthly} busy={busy} onMark={() => onMark(r, 'monthly')} />
+                      <PaidCell label="D+W" settledOutside={r.dailyWeeklySettledOutside && r.dailyWeeklyNetInr > 0} paidOn={r.dailyWeeklyPaidOn} changed={r.dailyWeeklyChanged} canMark={r.canMarkDailyWeekly} busy={busy} onMark={() => onMark(r, 'daily-weekly')} />
+                      <PaidCell label="Monthly" settledOutside={r.monthlySettledOutside && r.monthlyPayableInr > 0} paidOn={r.monthlyPaidOn} changed={r.monthlyChanged} canMark={r.canMarkMonthly} busy={busy} onMark={() => onMark(r, 'monthly')} />
                     </td>
                   </tr>
                 ))}
@@ -333,8 +357,8 @@ function MonthView({
                   <td className="num">{usd(totals.adjustedUsd)}</td>
                   <td />
                   <td />
-                  <td className="num">{inr(rows.reduce((s, r) => s + r.dailyInr, 0))}</td>
-                  <td className="num">{inr(rows.reduce((s, r) => s + r.weeklyInr, 0))}</td>
+                  <td className="num" title="Earned only">{inr(totals.dailyInr)}</td>
+                  <td className="num" title="Earned only">{inr(totals.weeklyInr)}</td>
                   <td className="num">{inr(totals.dailyWeeklyNetInr)}</td>
                   <td className="num">{inr(totals.monthlyPayableInr)}</td>
                   <td className="num">{inr(totals.totalNetInr)}</td>
@@ -388,6 +412,7 @@ function PayoutSummary({
 
 function PaidCell({
   label,
+  settledOutside,
   paidOn,
   changed,
   canMark,
@@ -395,6 +420,7 @@ function PaidCell({
   onMark,
 }: {
   label: string;
+  settledOutside: boolean;
   paidOn: string | null;
   changed: boolean;
   canMark: boolean;
@@ -412,11 +438,25 @@ function PaidCell({
         <button type="button" className="btn-secondary-custom" style={{ padding: '2px 8px', fontSize: '0.72rem' }} disabled={busy} onClick={onMark}>
           Mark paid
         </button>
+      ) : settledOutside ? (
+        <span className="inc-badge muted" title="Due before incentives were tracked in the CRM">
+          Before CRM
+        </span>
       ) : (
         <span className="inc-card-sub">—</span>
       )}
     </div>
   );
+}
+
+/** Daily and weekly amounts an agent did not earn (below the qualifying score) are greyed out. */
+function unearned(r: IncentiveOverviewRow, inProgress: boolean): React.TdHTMLAttributes<HTMLTableCellElement> {
+  if (r.dailyWeeklyPayableInr > 0 || (r.dailyInr === 0 && r.weeklyInr === 0)) return {};
+  if (inProgress) return { style: { color: '#94a3b8' }, title: 'Paid only if the agent qualifies this month' };
+  return {
+    style: { color: '#94a3b8', textDecoration: 'line-through' },
+    title: 'Not earned: below the qualifying score',
+  };
 }
 
 function YearView({ data, agentHref }: { data: IncentiveAnnualResponse; agentHref: (uid: number, y?: number, m?: number) => string }) {

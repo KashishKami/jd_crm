@@ -8,9 +8,11 @@ import {
   getMonthWeeks,
   getPayoutDates,
   nextDailyWeeklyPayoutAfter,
+  paidOnWhenMarked,
   IncentiveOrderInput,
   PayoutRecord,
 } from '../lib/incentive/engine';
+import { settledBeforeTracking, PAYOUT_TRACKING_FROM } from '../lib/incentive/rules';
 
 let nextId = 1;
 function sale(
@@ -118,8 +120,8 @@ describe('matches the Excel workbook', () => {
     expect(r.adjustedUsd).toBe(8645.1);
     expect(r.dailyInr).toBe(9100);
     expect(r.weeklyInr).toBe(10000);
-    expect(r.monthlyInr).toBe(34580.4);
-    expect(r.dailyWeeklyPayableInr + r.monthlyPayableInr).toBe(53680.4);
+    expect(r.monthlyInr).toBe(34580);
+    expect(r.dailyWeeklyPayableInr + r.monthlyPayableInr).toBe(53680);
     expect(r.phase).toBe('closed');
   });
 
@@ -133,7 +135,7 @@ describe('matches the Excel workbook', () => {
     expect(r.ratePerUsd).toBe(5.5);
     expect(r.dailyInr).toBe(15500);
     expect(r.weeklyInr).toBe(16500);
-    expect(r.monthlyInr).toBeCloseTo(73689.72, 1);
+    expect(r.monthlyInr).toBe(73690);
   });
 
   it('Justin, Feb 2026: two refunds, still eligible', () => {
@@ -147,7 +149,7 @@ describe('matches the Excel workbook', () => {
     expect(r.adjustedUsd).toBe(5989.37);
     expect(r.dailyInr).toBe(6400);
     expect(r.weeklyInr).toBe(6000);
-    expect(r.monthlyInr).toBe(11978.74);
+    expect(r.monthlyInr).toBe(11979);
   });
 });
 
@@ -276,6 +278,21 @@ describe('payouts marked paid', () => {
     expect(r.clawback).toEqual({ amountInr: 14000, triggeredOn: '2026-04-25', recoverOn: '2026-06-20' });
   });
 
+  it('records a month marked after its payout date as paid on that date', () => {
+    expect(paidOnWhenMarked('2026-04-20', '2026-12-10')).toBe('2026-04-20');
+    expect(paidOnWhenMarked('2026-04-20', '2026-04-20')).toBe('2026-04-20');
+    expect(paidOnWhenMarked('2026-04-20', '2026-04-18')).toBe('2026-04-18');
+  });
+
+  it('keeps the clawback on the same payout when an old month is marked paid later', () => {
+    const before = calculateAgentMonth(7, '2026-03', march, '2026-12-10');
+    const after = calculateAgentMonth(7, '2026-03', march, '2026-12-10', {
+      dailyWeekly: paid({ paidOn: paidOnWhenMarked(before.payoutDates.dailyWeekly, '2026-12-10') }),
+    });
+    expect(after.clawback).toEqual(before.clawback);
+    expect(after.clawback?.recoverOn).toBe('2026-05-20');
+  });
+
   it('keeps the paid amount when a sale is added to the month later', () => {
     const late = [...march, sale('2026-03-23', 700)];
     const r = calculateAgentMonth(7, '2026-03', late, '2026-04-22', { dailyWeekly: paid({}) });
@@ -302,5 +319,19 @@ describe('payouts marked paid', () => {
     const ledger = buildPayoutLedger([m, april, may]);
     expect(ledger[1]).toMatchObject({ recoveredInr: 10000, dailyWeeklyNetInr: 3000, carryForwardInr: 4000, dailyWeeklyPaidOn: '2026-05-20' });
     expect(ledger[2]).toMatchObject({ recoveredInr: 4000, dailyWeeklyNetInr: 12000, carryForwardInr: 0, dailyWeeklyPaidOn: null });
+  });
+});
+
+describe('payout tracking start', () => {
+  it('treats payouts due before CRM tracking as already settled', () => {
+    expect(PAYOUT_TRACKING_FROM).toBe('2026-12-01');
+    expect(settledBeforeTracking('2026-11-30')).toBe(true);
+    expect(settledBeforeTracking('2026-12-01')).toBe(false);
+    expect(settledBeforeTracking('2026-12-20')).toBe(false);
+  });
+
+  it('pays the monthly incentive in whole rupees', () => {
+    const r = calculateAgentMonth(7, '2026-03', [sale('2026-03-02', 6764.9)], '2026-06-01');
+    expect(r.monthlyInr).toBe(13530);
   });
 });

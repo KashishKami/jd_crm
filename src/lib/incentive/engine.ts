@@ -217,6 +217,16 @@ export function getPayoutDates(monthKey: string, rules: IncentiveRuleSet = getRu
   };
 }
 
+/**
+ * The date a payout counts as paid when it is marked. Marking a month after its
+ * payout date records it as paid on that date (it is being caught up on, not paid
+ * late), so clawbacks stay on the payout they were always recovered from. Marking
+ * it early records the day it was marked.
+ */
+export function paidOnWhenMarked(scheduled: string, markedOn: string): string {
+  return markedOn < scheduled ? markedOn : scheduled;
+}
+
 /** The first daily + weekly payout date strictly after the given date. */
 export function nextDailyWeeklyPayoutAfter(date: string, payoutDay = 20): string {
   const [y, m, d] = date.split('-').map(Number);
@@ -394,7 +404,8 @@ export function calculateAgentMonth(
   const ratePerUsd = monthlyRatePerUsd(adjustedUsd, rules);
   const dailyInr = days.reduce((s, d) => s + d.incentiveInr, 0);
   const weeklyInr = weeks.reduce((s, w) => s + w.incentiveInr, 0);
-  const monthlyInr = eligible ? round2(adjustedUsd * ratePerUsd) : 0;
+  // Paid in whole rupees.
+  const monthlyInr = eligible ? Math.round(adjustedUsd * ratePerUsd) : 0;
 
   // Score on the daily + weekly payout date
   const dwCutoff = asOf < payouts.dailyWeekly ? asOf : payouts.dailyWeekly;
