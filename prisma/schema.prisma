@@ -516,3 +516,26 @@ model CrmCallDispositions {
   @@index([createdAt])
   @@map("crm_call_dispositions")
 }
+
+/// Incentive payouts a manager or admin has marked as paid. Once a row exists the
+/// amounts are frozen: later refunds are handled as clawbacks, not by changing it.
+model CrmIncentivePayouts {
+  payoutId     Int      @id @default(autoincrement()) @map("payout_id")
+  agentId      Int      @map("agent_id")
+  /// Sales month the payout is for, 'YYYY-MM'
+  salesMonth   String   @map("sales_month") @db.Char(7)
+  /// 'daily-weekly' or 'monthly'
+  payoutKind   String   @map("payout_kind") @db.VarChar(20)
+  grossInr     Decimal  @map("gross_inr") @db.Decimal(12, 2)
+  recoveredInr Decimal  @default(0) @map("recovered_inr") @db.Decimal(12, 2)
+  amountInr    Decimal  @map("amount_inr") @db.Decimal(12, 2)
+  adjustedUsd  Decimal  @map("adjusted_usd") @db.Decimal(12, 2)
+  paidOn       DateTime @map("paid_on") @db.Date
+  markedById   Int      @map("marked_by_id")
+  markedByName String?  @map("marked_by_name") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@unique([agentId, salesMonth, payoutKind], map: "crm_incentive_payouts_agent_month_kind_key")
+  @@index([salesMonth])
+  @@map("crm_incentive_payouts")
+}

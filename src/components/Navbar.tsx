@@ -200,6 +200,25 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                 </Link>
               </li>
             )}
+
+            {/* Incentives: managers/admins land on the team view, sales people on their own */}
+            {(hasPermission(permissions, 'incentives:view-all') ||
+              (session?.user as any)?.roleId === 1 ||
+              hasPermission(permissions, 'orders:create')) && (
+              <li className="nav-item">
+                <Link
+                  href={
+                    hasPermission(permissions, 'incentives:view-all') || (session?.user as any)?.roleId === 1
+                      ? '/incentives/team'
+                      : '/incentives'
+                  }
+                  prefetch={false}
+                  className={`nav-pill-btn ${pathname?.startsWith('/incentives') ? 'active' : ''}`}
+                >
+                  Incentives
+                </Link>
+              </li>
+            )}
           </ul>
 
         </nav>
