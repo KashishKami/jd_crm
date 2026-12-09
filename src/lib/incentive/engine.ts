@@ -7,8 +7,9 @@
  * How it works, per agent per sales month:
  * - A sale's value is its profit in USD (the order's amount charged).
  * - Daily incentive: total profit of each day, matched to the daily tiers.
- * - Weekly incentive: Monday–Sunday weeks inside the month, matched to the weekly
- *   tiers. If the month starts on a Sunday, that Sunday belongs to no week.
+ * - Weekly incentive: Monday–Sunday weeks, matched to the weekly tiers. A week that
+ *   spans two months belongs to the month holding 4 or more of its 7 days, and its
+ *   sales on the other month's days count toward it too.
  * - Adjusted score: gross profit minus refunds / chargebacks that happened on or
  *   before the monthly payout date. Refunds without a recorded date are skipped.
  * - Below the qualifying score the agent is disqualified and gets nothing.
@@ -80,6 +81,8 @@ export interface IncentiveWeek {
   start: string;
   end: string;
   salesUsd: number;
+  /** Part of salesUsd made on days of the neighbouring month. */
+  otherMonthUsd: number;
   incentiveInr: number;
 }
 
@@ -134,6 +137,8 @@ export interface AgentMonthIncentive {
   monthKey: string;
   asOf: string;
   phase: IncentivePhase;
+  /** Last day whose sales count toward this month: the month end, or the end of its last week. */
+  periodEnd: string;
   payoutDates: { dailyWeekly: string; monthly: string };
   qualifyingScoreUsd: number;
 
@@ -235,25 +240,30 @@ export function nextDailyWeeklyPayoutAfter(date: string, payoutDay = 20): string
   return payoutDate(next.year, next.month, payoutDay);
 }
 
+/** 'YYYY-MM-DD' shifted by a number of days. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 /**
- * Monday–Sunday weeks inside the month. Days before the first Monday form W1,
- * except when that is only a Sunday the 1st, which belongs to no week.
+ * The Monday–Sunday weeks that belong to a month. A week spanning two months
+ * belongs to the one holding 4 or more of its 7 days, so it can start in the
+ * previous month or end in the next one. Every day is in exactly one month's week.
  */
 export function getMonthWeeks(year: number, month: number): { label: string; start: string; end: string; days: string[] }[] {
-  const total = daysInMonth(year, month);
+  const first = toDateKey(year, month, 1);
+  const prefix = monthKeyOf(year, month) + '-';
+  // Monday on or before the 1st
+  let monday = addDays(first, -((weekday(year, month, 1) + 6) % 7));
+  const last = toDateKey(year, month, daysInMonth(year, month));
   const weeks: { label: string; start: string; end: string; days: string[] }[] = [];
-  let current: string[] = [];
-  for (let d = 1; d <= total; d++) {
-    const wd = weekday(year, month, d);
-    if (d === 1 && wd === 0) continue; // month starts on a Sunday: dropped
-    if (wd === 1 && current.length > 0) {
-      weeks.push({ label: '', start: current[0], end: current[current.length - 1], days: current });
-      current = [];
+  while (monday <= last) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+    if (days.filter((d) => d.startsWith(prefix)).length >= 4) {
+      weeks.push({ label: '', start: days[0], end: days[6], days });
     }
-    current.push(toDateKey(year, month, d));
-  }
-  if (current.length > 0) {
-    weeks.push({ label: '', start: current[0], end: current[current.length - 1], days: current });
+    monday = addDays(monday, 7);
   }
   return weeks.map((w, i) => ({ ...w, label: `W${i + 1}` }));
 }
@@ -388,10 +398,24 @@ export function calculateAgentMonth(
     days.push({ date, salesUsd, incentiveInr: dailyIncentiveInr(salesUsd, rules) });
   }
 
-  // Weekly
-  const weeks: IncentiveWeek[] = getMonthWeeks(year, month).map((w) => {
-    const salesUsd = round2(w.days.reduce((s, date) => s + (byDay.get(date) || 0), 0));
-    return { label: w.label, start: w.start, end: w.end, salesUsd, incentiveInr: weeklyIncentiveInr(salesUsd, rules) };
+  // Weekly: a week can include days of the neighbouring months, whose sales count too.
+  const monthWeeks = getMonthWeeks(year, month);
+  const weekByDay = new Map(byDay);
+  if (monthWeeks.length > 0) {
+    const from = monthWeeks[0].start;
+    const to = monthWeeks[monthWeeks.length - 1].end;
+    for (const o of orders) {
+      if (o.agentId !== agentId || o.saleDate.startsWith(monthKey + '-') || o.saleDate < from || o.saleDate > to) continue;
+      if (classifyOrder(o) !== 'counted') continue;
+      weekByDay.set(o.saleDate, (weekByDay.get(o.saleDate) || 0) + o.profitUsd);
+    }
+  }
+  const weeks: IncentiveWeek[] = monthWeeks.map((w) => {
+    const salesUsd = round2(w.days.reduce((s, date) => s + (weekByDay.get(date) || 0), 0));
+    const otherMonthUsd = round2(
+      w.days.filter((date) => !date.startsWith(monthKey + '-')).reduce((s, date) => s + (weekByDay.get(date) || 0), 0),
+    );
+    return { label: w.label, start: w.start, end: w.end, salesUsd, otherMonthUsd, incentiveInr: weeklyIncentiveInr(salesUsd, rules) };
   });
 
   const grossUsd = round2(counted.reduce((s, l) => s + l.profitUsd, 0));
@@ -460,8 +484,10 @@ export function calculateAgentMonth(
   }
 
   const monthEnd = toDateKey(year, month, daysInMonth(year, month));
+  const lastWeekEnd = weeks.length > 0 ? weeks[weeks.length - 1].end : monthEnd;
+  const periodEnd = lastWeekEnd > monthEnd ? lastWeekEnd : monthEnd;
   let phase: IncentivePhase;
-  if (asOf <= monthEnd) phase = 'in-progress';
+  if (asOf <= periodEnd) phase = 'in-progress';
   else if (asOf < payouts.dailyWeekly) phase = 'awaiting-daily-weekly-payout';
   else if (asOf < payouts.monthly) phase = 'refund-window-open';
   else phase = 'closed';
@@ -471,6 +497,7 @@ export function calculateAgentMonth(
     monthKey,
     asOf,
     phase,
+    periodEnd,
     payoutDates: payouts,
     qualifyingScoreUsd: rules.qualifyingScoreUsd,
     days,

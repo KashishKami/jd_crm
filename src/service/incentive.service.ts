@@ -101,6 +101,12 @@ function monthEndDate(monthKey: string): Date {
   return new Date(Date.UTC(year, month - 1, daysInMonth(year, month)));
 }
 
+/** Orders are loaded up to here: a month's last week can run up to 6 days into the next month. */
+function loadUntil(monthKey: string): Date {
+  const { year, month } = parseMonthKey(monthKey);
+  return new Date(Date.UTC(year, month - 1, daysInMonth(year, month) + 6));
+}
+
 function toSummary(info: incentiveRepository.IncentiveAgentInfo | undefined, uid: number): IncentiveAgentSummary {
   return {
     uid,
@@ -145,20 +151,16 @@ function overviewRow(agent: IncentiveAgentSummary, m: AgentMonthIncentive, l: Le
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-function monthEndKey(monthKey: string): string {
-  return monthEndDate(monthKey).toISOString().slice(0, 10);
-}
-
 /**
  * Whether a payout can be marked paid now.
- * Daily + weekly: once the sales month is over. Monthly: once its payout date has
+ * Daily + weekly: once the month and its last week are over. Monthly: once its payout date has
  * arrived, because refunds before that date can still change it.
  * Only payouts with something to settle can be marked.
  */
 export function canMark(m: AgentMonthIncentive, l: LedgerMonth, kind: PayoutKind): boolean {
   if (settledBeforeTracking(kind === 'daily-weekly' ? m.payoutDates.dailyWeekly : m.payoutDates.monthly)) return false;
   if (kind === 'daily-weekly') {
-    if (m.dailyWeeklyPaid || m.asOf <= monthEndKey(m.monthKey)) return false;
+    if (m.dailyWeeklyPaid || m.asOf <= m.periodEnd) return false;
     return m.dailyWeeklyPayableInr > 0 || l.recoveredInr > 0;
   }
   if (m.monthlyPaid || m.asOf < m.payoutDates.monthly) return false;
@@ -174,7 +176,7 @@ export interface IncentiveMonthEntry {
 /** Every agent with sales in the month, or a clawback being recovered in it, in full detail. */
 export async function getIncentiveMonthEntries(monthKey: string, asOf: string): Promise<IncentiveMonthEntry[]> {
   const [orders, paid] = await Promise.all([
-    incentiveRepository.getIncentiveOrders({ to: monthEndDate(monthKey) }),
+    incentiveRepository.getIncentiveOrders({ to: loadUntil(monthKey) }),
     incentiveRepository.getPaidPayouts(),
   ]);
   const histories = buildHistories(orders, indexPaid(paid), monthKey, asOf);
@@ -238,7 +240,7 @@ export async function getAgentIncentiveDetail(
   const upTo = yearEnd > monthKey ? yearEnd : monthKey;
 
   const [orders, paid] = await Promise.all([
-    incentiveRepository.getIncentiveOrders({ to: monthEndDate(upTo), agentId }),
+    incentiveRepository.getIncentiveOrders({ to: loadUntil(upTo), agentId }),
     incentiveRepository.getPaidPayouts({ agentId }),
   ]);
   const history = buildHistories(orders, indexPaid(paid), upTo, asOf).get(agentId);
@@ -294,7 +296,7 @@ export async function getIncentiveAnnualSummary(year: number, asOf: string): Pro
 
   const [orders, paid] = monthKeys.length
     ? await Promise.all([
-        incentiveRepository.getIncentiveOrders({ to: monthEndDate(last) }),
+        incentiveRepository.getIncentiveOrders({ to: loadUntil(last) }),
         incentiveRepository.getPaidPayouts(),
       ])
     : [[], []];

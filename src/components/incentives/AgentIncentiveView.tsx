@@ -182,8 +182,22 @@ export default function AgentIncentiveView({ data, linkOrders = true, monthHref,
         <section className="inc-section">
           <div className="inc-section-head">
             <h3>Weekly</h3>
-            <span>Monday – Sunday</span>
+            <span>Monday – Sunday · a week across two months counts in the month with 4+ of its days</span>
           </div>
+          {m.weeks.length > 0 && m.weeks[0].start > m.days[0].date && (
+            <div className="inc-section-body inc-card-sub">
+              {dateLabel(m.days[0].date, true)}
+              {m.weeks[0].start > nextDay(m.days[0].date) ? `–${dateLabel(prevDay(m.weeks[0].start), true)}` : ''} count toward the
+              last week of {monthLabel(prevMonthKey(m.monthKey))}.
+            </div>
+          )}
+          {m.weeks.length > 0 && m.weeks[m.weeks.length - 1].end < m.days[m.days.length - 1].date && (
+            <div className="inc-section-body inc-card-sub">
+              {dateLabel(nextDay(m.weeks[m.weeks.length - 1].end), true)}
+              {nextDay(m.weeks[m.weeks.length - 1].end) < m.days[m.days.length - 1].date ? `–${dateLabel(m.days[m.days.length - 1].date, true)}` : ''}{' '}
+              count toward the first week of {monthLabel(nextMonthKey(m.monthKey))}.
+            </div>
+          )}
           <div className="inc-table-wrap">
             <table className="custom-table">
               <thead>
@@ -199,7 +213,10 @@ export default function AgentIncentiveView({ data, linkOrders = true, monthHref,
                     <td>
                       {w.label} <span className="inc-card-sub">{dateLabel(w.start, true)}–{dateLabel(w.end, true)}</span>
                     </td>
-                    <td className="num">{usd(w.salesUsd)}</td>
+                    <td className="num">
+                      {usd(w.salesUsd)}
+                      {w.otherMonthUsd > 0 && <div className="inc-card-sub">incl. {usd(w.otherMonthUsd)} from {w.start < m.days[0].date ? monthLabel(w.start.slice(0, 7)) : monthLabel(w.end.slice(0, 7))}</div>}
+                    </td>
                     <td className="num">{inr(w.incentiveInr)}</td>
                   </tr>
                 ))}
@@ -374,7 +391,7 @@ export default function AgentIncentiveView({ data, linkOrders = true, monthHref,
           <ul className="inc-rules-list">
             <li>Each sale counts its profit (amount charged) on its sale date. Void, cancelled and uncharged deals don&apos;t count.</li>
             <li>Daily: $350 → Rs.300 · $500 → Rs.500 · $700 → Rs.1,000 · $1,000 → Rs.1,500 · $1,500 → Rs.2,500 · $2,500 → Rs.4,000.</li>
-            <li>Weekly (Mon–Sun): $2,000 → Rs.3,000 · $3,000 → Rs.4,500 · $4,000 → Rs.7,000 · $5,000 → Rs.9,000 · $6,000 → Rs.12,000.</li>
+            <li>Weekly (Mon–Sun; a week across two months counts in the month with 4 or more of its days, with all 7 days&apos; sales): $2,000 → Rs.3,000 · $3,000 → Rs.4,500 · $4,000 → Rs.7,000 · $5,000 → Rs.9,000 · $6,000 → Rs.12,000.</li>
             <li>Monthly, on the whole adjusted score: $5,000+ Rs.2/$ · over $7,000 Rs.3/$ · over $8,000 Rs.4/$ · over $10,000 Rs.5/$ · over $12,500 Rs.5.5/$ · over $15,000 Rs.6/$.</li>
             <li>Below {usd(threshold)} adjusted score, no incentive is paid. Refunds and chargebacks reduce the score of the month the sale was made in, if they happen by the monthly payout date.</li>
             <li>If a refund after the 20th drops the score below {usd(threshold)}, the daily + weekly already paid is recovered from the next daily + weekly payout.</li>
@@ -384,6 +401,20 @@ export default function AgentIncentiveView({ data, linkOrders = true, monthHref,
     </div>
   );
 }
+
+function prevDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function shiftMonth(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return d.toISOString().slice(0, 7);
+}
+const prevMonthKey = (k: string) => shiftMonth(k, -1);
+const nextMonthKey = (k: string) => shiftMonth(k, 1);
 
 function nextDay(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);

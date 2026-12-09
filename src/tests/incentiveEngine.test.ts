@@ -79,21 +79,55 @@ describe('incentive tiers', () => {
 });
 
 describe('weeks and payout dates', () => {
-  it('drops a Sunday the 1st (Nov 2026)', () => {
+  it('gives a Sunday the 1st to the previous month\'s week (Nov 2026)', () => {
     const weeks = getMonthWeeks(2026, 11);
     expect(weeks.map((w) => `${w.label}:${w.start}..${w.end}`)).toEqual([
       'W1:2026-11-02..2026-11-08',
       'W2:2026-11-09..2026-11-15',
       'W3:2026-11-16..2026-11-22',
       'W4:2026-11-23..2026-11-29',
-      'W5:2026-11-30..2026-11-30',
     ]);
+    // 26 Oct – 1 Nov has 6 days in October
+    const oct = getMonthWeeks(2026, 10);
+    expect(oct[oct.length - 1]).toMatchObject({ start: '2026-10-26', end: '2026-11-01' });
   });
 
-  it('keeps a partial first week (Oct 2026 starts on a Thursday)', () => {
-    const weeks = getMonthWeeks(2026, 10);
-    expect(weeks[0]).toMatchObject({ start: '2026-10-01', end: '2026-10-04' });
-    expect(weeks[weeks.length - 1]).toMatchObject({ start: '2026-10-26', end: '2026-10-31' });
+  it('gives a split week to the month with 4 or more of its days', () => {
+    // Oct 2026 starts on a Thursday: 28 Sep – 4 Oct has 4 days in October
+    expect(getMonthWeeks(2026, 10)[0]).toMatchObject({ start: '2026-09-28', end: '2026-10-04' });
+    expect(getMonthWeeks(2026, 9).map((w) => w.end)).not.toContain('2026-10-04');
+    // Dec 2026 ends on a Thursday: 28 Dec – 3 Jan stays in December
+    const dec = getMonthWeeks(2026, 12);
+    expect(dec[dec.length - 1]).toMatchObject({ start: '2026-12-28', end: '2027-01-03' });
+    expect(getMonthWeeks(2027, 1)[0]).toMatchObject({ start: '2027-01-04' });
+  });
+
+  it('puts every day of a year in exactly one month\'s week', () => {
+    const seen = new Map<string, number>();
+    for (let m = 1; m <= 12; m++) for (const w of getMonthWeeks(2026, m)) for (const d of w.days) seen.set(d, (seen.get(d) || 0) + 1);
+    for (let d = '2026-01-05'; d <= '2026-12-27'; ) {
+      expect(seen.get(d)).toBe(1);
+      const [y, mo, da] = d.split('-').map(Number);
+      d = new Date(Date.UTC(y, mo - 1, da + 1)).toISOString().slice(0, 10);
+    }
+  });
+
+  it('counts the neighbouring month\'s sales in a split week, only for the weekly', () => {
+    // 30 Sep (Wed) and 2 Oct (Fri) are in the week 28 Sep – 4 Oct, which belongs to October
+    const orders = [sale('2026-09-30', 1500), sale('2026-10-02', 600), sale('2026-10-12', 5000)];
+    const oct = calculateAgentMonth(7, '2026-10', orders, '2026-12-01');
+    expect(oct.weeks[0]).toMatchObject({ salesUsd: 2100, otherMonthUsd: 1500, incentiveInr: 3000 });
+    expect(oct.grossUsd).toBe(5600);
+    const sep = calculateAgentMonth(7, '2026-09', orders, '2026-12-01');
+    expect(sep.grossUsd).toBe(1500);
+    expect(sep.weeks.reduce((s, w) => s + w.salesUsd, 0)).toBe(0);
+    expect(sep.days.find((d) => d.date === '2026-09-30')?.incentiveInr).toBe(2500);
+  });
+
+  it('keeps a month in progress until its last week ends', () => {
+    expect(calculateAgentMonth(7, '2026-12', [], '2027-01-03').phase).toBe('in-progress');
+    expect(calculateAgentMonth(7, '2026-12', [], '2027-01-04').phase).toBe('awaiting-daily-weekly-payout');
+    expect(calculateAgentMonth(7, '2026-12', [], '2027-01-04').periodEnd).toBe('2027-01-03');
   });
 
   it('pays daily + weekly on the 20th next month and monthly on the 30th two months later', () => {
@@ -134,7 +168,8 @@ describe('matches the Excel workbook', () => {
     expect(r.adjustedUsd).toBe(13398.13);
     expect(r.ratePerUsd).toBe(5.5);
     expect(r.dailyInr).toBe(15500);
-    expect(r.weeklyInr).toBe(16500);
+    // The sheet had 16,500; 29–30 Sep ($2,244.91, Rs.3,000) now belong to the week 28 Sep – 4 Oct, counted in October.
+    expect(r.weeklyInr).toBe(13500);
     expect(r.monthlyInr).toBe(73690);
   });
 
