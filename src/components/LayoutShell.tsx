@@ -47,7 +47,8 @@ export default function LayoutShell({ children }: LayoutShellProps) {
 
 
 
-  const isPublicRoute = pathname === '/login' || pathname === '/access-denied';
+  const isPublicRoute =
+    pathname === '/login' || pathname === '/access-denied' || pathname === '/ip-restricted';
 
   const pathParts = pathname.split('/');
   const isSpecialMarginPage = 

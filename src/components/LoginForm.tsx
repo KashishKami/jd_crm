@@ -22,7 +22,12 @@ export default function LoginForm() {
         password,
       });
 
-      if (res?.error) {
+      if (res?.error?.startsWith('IP_NOT_ALLOWED')) {
+        const ip = res.error.split('|')[1] || 'unknown';
+        setError(
+          `You can't sign in from this network. JD CRM is only available from the office. Your IP: ${ip}. If you need remote access, contact your administrator.`
+        );
+      } else if (res?.error) {
         setError('Invalid credentials');
       } else {
         // Redirect to dashboard

@@ -156,7 +156,9 @@ INSERT INTO crm_permissions (permission_id, permission_name, permission_descript
 (64, 'reports:agent-sales-export',        'Export Agent Sales Matrix performance report to Excel spreadsheets'),
 (65, 'reports:agent-sales-team',          'Team-level: view Agent Sales Matrix performance report for own center/team only'),
 -- Incentives
-(66, 'incentives:view-all',               'View every sales agent''s incentives, the annual summary and the Excel export')
+(66, 'incentives:view-all',               'View every sales agent''s incentives, the annual summary and the Excel export'),
+-- Access
+(67, 'access:any-ip',                     'Use the CRM from any IP address (skips the allowed IP list)')
 ON DUPLICATE KEY UPDATE permission_name = VALUES(permission_name), permission_description = VALUES(permission_description);
 
 -- ============================================================
@@ -180,7 +182,8 @@ INSERT IGNORE INTO crm_role_permissions (role_id, permission_id) VALUES
 (1,54),
 (1,58),(1,59),(1,60),(1,61),(1,62),
 (1,63),(1,64),(1,65),
-(1,66);
+(1,66),
+(1,67);
 
 -- Admin (role_id = 2) — all permissions
 INSERT IGNORE INTO crm_role_permissions (role_id, permission_id) VALUES

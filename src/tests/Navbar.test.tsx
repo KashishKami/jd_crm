@@ -110,6 +110,26 @@ describe('Navbar Component Unit Tests', () => {
     expect(signOut).toHaveBeenCalled();
   });
 
+  it('shows Allowed IPs in the profile menu for Super Admin only', () => {
+    vi.mocked(useSession).mockReturnValue({
+      data: { user: { name: 'Director', userPermissions: 'super-admin' } },
+      status: 'authenticated',
+    } as any);
+    const { unmount } = render(<Navbar />);
+    fireEvent.click(screen.getByTestId('user-profile-btn'));
+    const link = screen.getByTestId('allowed-ips-btn');
+    expect(link.getAttribute('href')).toBe('/settings/allowed-ips');
+    unmount();
+
+    vi.mocked(useSession).mockReturnValue({
+      data: { user: { name: 'Manager', userPermissions: 'settings:manage-permissions,orders:view' } },
+      status: 'authenticated',
+    } as any);
+    render(<Navbar />);
+    fireEvent.click(screen.getByTestId('user-profile-btn'));
+    expect(screen.queryByTestId('allowed-ips-btn')).toBeNull();
+  });
+
   it('should toggle dropdown when clicking profile button twice', () => {
     vi.mocked(useSession).mockReturnValue({
       data: {

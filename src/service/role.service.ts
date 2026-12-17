@@ -1,4 +1,5 @@
 import * as roleRepository from '../repository/role.repository';
+import { invalidateIpRestrictionCache } from './ipRestriction.service';
 
 export async function getRoles() {
   return roleRepository.findRoles();
@@ -65,7 +66,10 @@ export async function updateRole(roleId: number, name: string, permissionIds: nu
     }
   }
 
-  return roleRepository.updateRolePermissions(roleId, name.trim(), permissionIds);
+  const updated = await roleRepository.updateRolePermissions(roleId, name.trim(), permissionIds);
+  // A role may have gained or lost 'access:any-ip': apply it on the next request.
+  invalidateIpRestrictionCache();
+  return updated;
 }
 
 export async function deleteRole(roleId: number) {

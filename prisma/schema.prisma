@@ -539,3 +539,45 @@ model CrmIncentivePayouts {
   @@index([salesMonth])
   @@map("crm_incentive_payouts")
 }
+
+/// IP restriction: addresses or CIDR ranges people may use the CRM from.
+/// Users whose role has the 'access:any-ip' permission (and Super Admin) skip the list.
+model CrmAllowedIps {
+  allowedIpId   Int      @id @default(autoincrement()) @map("allowed_ip_id")
+  /// A single IPv4/IPv6 address or a CIDR range, e.g. '103.163.224.78' or '103.163.224.0/24'
+  ipRange       String   @map("ip_range") @db.VarChar(64)
+  label         String   @default("") @db.VarChar(100)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdById   Int?     @map("created_by_id")
+  createdByName String?  @map("created_by_name") @db.VarChar(255)
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@unique([ipRange], map: "crm_allowed_ips_ip_range_key")
+  @@map("crm_allowed_ips")
+}
+
+/// IP restriction master switch. Always a single row with id 1.
+model CrmIpSettings {
+  id                 Int       @id @default(1)
+  restrictionEnabled Boolean   @default(false) @map("restriction_enabled")
+  updatedById        Int?      @map("updated_by_id")
+  updatedByName      String?   @map("updated_by_name") @db.VarChar(255)
+  updatedAt          DateTime? @map("updated_at") @db.DateTime(0)
+
+  @@map("crm_ip_settings")
+}
+
+/// Requests and sign-ins refused by the IP restriction.
+model CrmIpBlockLog {
+  blockId   Int      @id @default(autoincrement()) @map("block_id")
+  userId    Int?     @map("user_id")
+  username  String?  @db.VarChar(255)
+  ip        String   @db.VarChar(45)
+  /// 'login' or 'request'
+  stage     String   @db.VarChar(10)
+  path      String   @default("") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@index([createdAt])
+  @@map("crm_ip_block_log")
+}

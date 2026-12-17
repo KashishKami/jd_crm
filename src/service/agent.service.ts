@@ -2,6 +2,7 @@ import * as agentRepository from '../repository/agent.repository';
 import { CreateAgentInput, UpdateAgentInput } from '../repository/agent.repository';
 import { prisma } from '../lib/db';
 import { AgentDetail } from '../types/agent';
+import { invalidateIpRestrictionCache } from './ipRestriction.service';
 
 function sanitizeUser<T extends { password?: string | null }>(user: T | null): Omit<T, 'password'> | null {
   if (!user) return null;
@@ -115,6 +116,8 @@ export async function updateAgent(uid: number, data: UpdateAgentInput) {
 
   // 3. Update
   const user = await agentRepository.update(uid, data);
+  // The user may have moved to a role with or without 'access:any-ip'.
+  if (data.roleId !== undefined) invalidateIpRestrictionCache();
   return sanitizeUser(user);
 }
 

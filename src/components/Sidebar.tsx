@@ -255,7 +255,7 @@ const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ onToggl
               <Link
                 href="/settings/roles"
                 prefetch={false}
-                className={`nav-link ${pathname?.startsWith('/settings') ? 'active' : ''}`}
+                className={`nav-link ${pathname?.startsWith('/settings/roles') ? 'active' : ''}`}
                 onClick={handleLinkClick}
                 style={{ textDecoration: 'none', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '10px' }}
               >
@@ -264,6 +264,24 @@ const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ onToggl
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
                 <span>Roles and Permissions</span>
+              </Link>
+            </li>
+          )}
+
+          {/* Allowed IPs: Super Admin only */}
+          {hasPermission(permissions, 'super-admin') && (
+            <li className="nav-item">
+              <Link
+                href="/settings/allowed-ips"
+                prefetch={false}
+                className={`nav-link ${pathname?.startsWith('/settings/allowed-ips') ? 'active' : ''}`}
+                onClick={handleLinkClick}
+                style={{ textDecoration: 'none', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '10px' }}
+              >
+                <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '18px', height: '18px' }}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+                <span>Allowed IPs</span>
               </Link>
             </li>
           )}

@@ -3,11 +3,11 @@ import { prisma } from '../lib/db';
 import { execSync } from 'child_process';
 
 describe('Database Permission Seeding Sequential Order', () => {
-  it('should have all crm_permissions seeded in perfect sequence from 1 to 66 including reports:agent-sales-team and incentives:view-all', async () => {
+  it('should have all crm_permissions seeded in perfect sequence from 1 to 67 including reports:agent-sales-team, incentives:view-all and access:any-ip', async () => {
     const permissions = await prisma.crmPermissions.findMany({
       orderBy: { permissionId: 'asc' },
     });
-    expect(permissions.length).toBe(66);
+    expect(permissions.length).toBe(67);
     for (let i = 0; i < permissions.length; i++) {
       expect(permissions[i].permissionId).toBe(i + 1);
     }
@@ -16,6 +16,8 @@ describe('Database Permission Seeding Sequential Order', () => {
     expect(teamPerm?.permissionId).toBe(65);
     const incentivePerm = permissions.find((p) => p.permissionName === 'incentives:view-all');
     expect(incentivePerm?.permissionId).toBe(66);
+    const anyIpPerm = permissions.find((p) => p.permissionName === 'access:any-ip');
+    expect(anyIpPerm?.permissionId).toBe(67);
   });
 });
 

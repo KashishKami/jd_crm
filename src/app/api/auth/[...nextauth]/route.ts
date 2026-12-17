@@ -2,6 +2,12 @@ import NextAuth, { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { findByCredential } from '../../../../repository/user.repository';
 import { verifyAndMigratePassword } from '../../../../service/auth.service';
+import { getClientIp } from '../../../../lib/ip/ipMatch';
+import {
+  checkIpAccess,
+  logBlocked,
+  IP_BLOCKED_CODE,
+} from '../../../../service/ipRestriction.service';
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -11,7 +17,7 @@ export const authOptions: NextAuthOptions = {
         username: { label: 'Username or Email', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.username || !credentials?.password) {
           return null;
         }
@@ -35,6 +41,26 @@ export const authOptions: NextAuthOptions = {
           ?.map((rp: { permission?: { permissionName?: string } }) => rp.permission?.permissionName)
           .filter(Boolean)
           .join(',') || '';
+
+        // IP restriction: checked only after the password is right, so the
+        // message never tells an outsider whether a username exists.
+        const ip = getClientIp(req?.headers as Record<string, string | string[] | undefined>);
+        const decision = await checkIpAccess({
+          uid: user.uid,
+          ip,
+          knownPermissions: permissionNames ? permissionNames.split(',') : [],
+        });
+        if (!decision.allowed) {
+          await logBlocked({
+            userId: user.uid,
+            username: user.nickname ?? user.username ?? null,
+            ip,
+            stage: 'login',
+            path: '/login',
+          });
+          // next-auth passes this message to the login form as `error`.
+          throw new Error(`${IP_BLOCKED_CODE}|${ip ?? 'unknown'}`);
+        }
 
         return {
           id: String(user.uid),

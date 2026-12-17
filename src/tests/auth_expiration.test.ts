@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { authOptions } from '../app/api/auth/[...nextauth]/route';
-import { isAuthorized, middlewareHandler } from '../middleware';
+import { isAuthorized, middlewareHandler } from '../proxy';
 
 describe('Phase 38: 24-Hour Auth Expiration & Middleware Guard Tests', () => {
   describe('Middleware Authorized Callback', () => {
