@@ -41,8 +41,8 @@ services:
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
       NEXTAUTH_URL: ${NEXTAUTH_URL}
       NODE_ENV: production
-      # Sales sent to JD Connect's lead dashboard. Empty = off.
-      CONNECT_SALES_URL: ${CONNECT_SALES_URL:-}
+      # Sales sent to JD Connect's lead dashboard. Off until the CONNECT_SALES_KEY secret is set.
+      CONNECT_SALES_URL: https://app.jdconnect.in/api/v1/sales
       CONNECT_SALES_KEY: ${CONNECT_SALES_KEY:-}
       NODE_OPTIONS: "--max-old-space-size=1280"  # Node.js heap cap (83% of 1536MB limit)
     depends_on:
